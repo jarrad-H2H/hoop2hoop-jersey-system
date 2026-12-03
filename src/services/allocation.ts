@@ -239,6 +239,11 @@ export interface SmartCheckOptions {
   /** Buyer's gender (widget answer or mens/womens product). Enables the North Gold Coast rules (§2f). */
   buyerGender?: BuyerGender | null;
   /**
+   * The product is worn only by this age group's teams (shopify_product_club_map.only_age_group).
+   * "SLG" (Wolves' SLG jersey) always checks the club's SLG number pool. Null for every other product.
+   */
+  productAgeGroup?: string | null;
+  /**
    * Also return the clashing players' names, for admin pages (signed in). The widget runs on the
    * public key, which can only read the clash columns of players, so it must leave this off.
    */
@@ -434,9 +439,12 @@ function slgPoolApplies(
     divisionCode?: string | null;
     teamName?: string | null;
     selectedTeamCode?: string | null;
+    productAgeGroup?: string | null;
   }
 ): boolean {
   if (!ctx.active || o.buyerGender !== "Female") return false;
+  // A jersey worn only by SLG teams (Wolves' SLG uniform): always the SLG pool, even with no team picked.
+  if (isSlgCode(o.productAgeGroup)) return true;
   if (isSlgCode(o.selectedTeamCode) || isSlgCode(o.divisionCode) || isSlgCode(o.teamName)) return true;
   const age = typeof o.yearOfBirth === "number" ? o.seasonYear - o.yearOfBirth : NaN;
   return !o.selectedTeamCode && age >= 12;
@@ -554,6 +562,7 @@ export async function smartCheckNumber(
     enforceYobWindow = false,
     selectedTeamCode = null,
     buyerGender = null,
+    productAgeGroup = null,
     includeNames = false,
   } = options;
 
@@ -564,7 +573,7 @@ export async function smartCheckNumber(
 
   const ngc = await getNgcContext(clubId);
   const activeFilter = await activePlayersFilter(clubId);
-  const slgPool = slgPoolApplies(ngc, { buyerGender, yearOfBirth, seasonYear, divisionCode, teamName, selectedTeamCode });
+  const slgPool = slgPoolApplies(ngc, { buyerGender, yearOfBirth, seasonYear, divisionCode, teamName, selectedTeamCode, productAgeGroup });
 
   // Same team as the buyer's stated/looked-up team. Seahawks records carry the team in
   // division_code only (team_name null) while widget purchases store it in team_name, so a
@@ -886,6 +895,8 @@ export async function suggestNumbersForClubRanked(input: {
   selectedTeamCode?: string | null;
   /** Buyer's gender (widget answer or mens/womens product). Enables the North Gold Coast rules (§2f). */
   buyerGender?: BuyerGender | null;
+  /** Product worn only by this age group's teams (see SmartCheckOptions.productAgeGroup). */
+  productAgeGroup?: string | null;
 }): Promise<NumberSuggestion[]> {
   const limit = Math.max(1, input.limit ?? 10);
   const ngc = await getNgcContext(input.clubId);
@@ -1164,6 +1175,7 @@ export async function suggestNumbersForClubRanked(input: {
     divisionCode: input.divisionCode,
     teamName: input.teamName,
     selectedTeamCode: input.selectedTeamCode,
+    productAgeGroup: input.productAgeGroup,
   });
   if (slgPool) {
     let slgQuery = supabase

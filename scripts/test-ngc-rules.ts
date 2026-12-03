@@ -79,6 +79,23 @@ async function main() {
   // 3XS #37 (also boys-only) was sold on 19 Oct 2026, so only #34 is still in stock to check.
   check("SLG.1 girl's 3XS grid offers boys-only number 34", grid.includes(34));
 
+  // Wolves' SLG-only women's jersey (product only_age_group = "SLG", 2026-12-03): the SLG pool
+  // applies to every buyer, even a girl under 12 who picks "I don't know".
+  const slgJersey = { productType: "womens", productAgeGroup: "SLG" };
+  const r29 = await smartCheckNumber(WOLVES, 29, {
+    seasonYear: YEAR, yearOfBirth: 2015, enforceYobWindow: true, buyerGender: "Female", ...slgJersey,
+  });
+  check("SLG jersey, girl born 2015, 'I don't know': #29 blocked (Piper Thams, SLG pool)", blockedBy(r29.clashes.map((p) => p.id), piper));
+  const { data: slgMap } = await supabase.from("shopify_product_club_map")
+    .select("only_age_group").eq("club_id", WOLVES).eq("shopify_product_id", "15518697226539").maybeSingle();
+  check("the SLG setting is on the Wolves women's jersey link", (slgMap as any)?.only_age_group === "SLG");
+  const g12 = (await suggestNumbersForClubRanked({
+    clubId: WOLVES, size: "G12", seasonYear: YEAR, yearOfBirth: 2015, ageGroup: "U12",
+    enforceYobWindow: true, buyerGender: "Female", limit: 30, ...slgJersey,
+  })).map((s) => s.jersey_number).sort((a, b) => a - b);
+  console.log(`   SLG jersey G12 grid: ${g12.join(", ")}`);
+  check("SLG jersey G12 grid offers its own stock (0, 5) and nothing from the main jersey", g12.join(",") === "0,5");
+
   if (failures > 0) {
     console.error(`\n${failures} check(s) failed`);
     process.exit(1);

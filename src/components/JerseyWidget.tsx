@@ -249,6 +249,9 @@ const JerseyWidget: React.FC<JerseyWidgetProps> = ({ clubId: propClubId, size: p
   const [allocationTypeState, setAllocationTypeState] = useState<"fcfs" | "pre_allocated">("fcfs");
   const [widgetConfig, setWidgetConfig] = useState<WidgetConfig | null>(null);
   const [widgetMode, setWidgetMode] = useState<"standard" | "retain_only">("standard");
+  // Product worn only by one age group's teams (shopify_product_club_map.only_age_group, e.g.
+  // Wolves' SLG jersey = "SLG"): only those teams are listed. Null for every other product.
+  const [productOnlyAgeGroup, setProductOnlyAgeGroup] = useState<string | null>(null);
 
   // Player gender — needed to find Gold Coast's girls-only Junior/Open Girls teams,
   // which the standard YOB-derived age ladder (U10/U12/.../U18) can never match on its
@@ -627,11 +630,12 @@ const JerseyWidget: React.FC<JerseyWidgetProps> = ({ clubId: propClubId, size: p
       setClubDetectError(null);
       setSelectedClubId("");
       setPreorderMode("off");
+      setProductOnlyAgeGroup(null);
       const pid = (shopifyProductId || "").trim();
       if (!pid) return;
       const { data, error } = await supabase
         .from("shopify_product_club_map")
-        .select("shopify_product_id, club_id, product_type, bundle_jersey_property, widget_mode, clubs(preorder_mode, allocation_type, is_client, widget_config)")
+        .select("shopify_product_id, club_id, product_type, bundle_jersey_property, widget_mode, only_age_group, clubs(preorder_mode, allocation_type, is_client, widget_config)")
         .eq("shopify_product_id", pid)
         .limit(1);
       if (error) { setClubDetectError(error.message); return; }
@@ -652,6 +656,7 @@ const JerseyWidget: React.FC<JerseyWidgetProps> = ({ clubId: propClubId, size: p
       const resolvedWc = ((clubJoin as any)?.widget_config as WidgetConfig | null) ?? null;
       setWidgetConfig(resolvedWc);
       setWidgetMode((row as any).widget_mode === "retain_only" ? "retain_only" : "standard");
+      setProductOnlyAgeGroup(((row as any).only_age_group as string | null)?.trim() || null);
       try {
         if (window.parent && window.parent !== window) {
           window.parent.postMessage({
@@ -788,6 +793,14 @@ const JerseyWidget: React.FC<JerseyWidgetProps> = ({ clubId: propClubId, size: p
   // next season's group is one up until a new BC report moves the season year on.
   const filteredTeams = useMemo(() => {
     if (!effectiveAgeGroup) return [];
+    // A product worn only by one age group's teams (Wolves' SLG jersey): list only those teams.
+    if (productOnlyAgeGroup) {
+      const only = productOnlyAgeGroup.toUpperCase();
+      return (allTeams ?? []).filter((t) => {
+        const tag = normalizeAgeGroup(t.age_group) ?? inferTeamAgeGroupFromName(t.name);
+        return (tag ?? "").toUpperCase() === only;
+      });
+    }
     const groups = [effectiveAgeGroup, nextAgeGroup(effectiveAgeGroup, effectivePlayerGender)].filter((g): g is AgeGroupLabel => !!g);
     const bucketSiblingsLower = groups.flatMap((g) => ageGroupBucketSiblings(g)).map((s) => s.toLowerCase());
     return (allTeams ?? []).filter((t) => {
@@ -807,7 +820,7 @@ const JerseyWidget: React.FC<JerseyWidgetProps> = ({ clubId: propClubId, size: p
       if (!teamGender || teamGender === "Mixed") return true;
       return effectivePlayerGender === "Female" ? teamGender === "Female" : teamGender === "Male";
     });
-  }, [allTeams, effectiveAgeGroup, effectivePlayerGender]);
+  }, [allTeams, effectiveAgeGroup, effectivePlayerGender, productOnlyAgeGroup]);
 
   useEffect(() => {
     if (!effectiveAgeGroup || teamChoice === "not_sure") return;
@@ -1075,6 +1088,7 @@ const JerseyWidget: React.FC<JerseyWidgetProps> = ({ clubId: propClubId, size: p
         enforceYobWindow,
         selectedTeamCode: pickedTeamCode,
         buyerGender: effectivePlayerGender,
+        productAgeGroup: productOnlyAgeGroup,
         limit: 30,
       });
 
@@ -1093,6 +1107,7 @@ const JerseyWidget: React.FC<JerseyWidgetProps> = ({ clubId: propClubId, size: p
             enforceYobWindow,
             selectedTeamCode: pickedTeamCode,
             buyerGender: effectivePlayerGender,
+            productAgeGroup: productOnlyAgeGroup,
           });
           const hasStockForSize = (check.stockBySize ?? []).some(
             (s) => String(s.size).toLowerCase() === String(selectedSize).toLowerCase() && s.count > 0
@@ -1158,6 +1173,7 @@ const JerseyWidget: React.FC<JerseyWidgetProps> = ({ clubId: propClubId, size: p
                 teamName: haveLookupTeam ? fallbackTeamName : selectedTeamName,
                 selectedTeamCode: selectedTeamName,
                 buyerGender: effectivePlayerGender,
+                productAgeGroup: productOnlyAgeGroup,
                 crossPoolCheck,
                 productType: selectedProductType,
                 excludePlayerId: matchedPlayerId ?? fallbackPlayerId ?? undefined,
