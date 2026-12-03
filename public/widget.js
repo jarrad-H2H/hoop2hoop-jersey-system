@@ -68,6 +68,7 @@
     "logan-thunder-rep-player-pack-male": "10489007833387",                         // Logan Thunder Rep
     "logan-thunder-rep-player-pack-female": "10489010192683",                       // Logan Thunder Rep
     "tamborine-wolves-reversible-playing-jersey": "10091944902955",                 // Wolves
+    "tamborine-wolves-female-reversible-jersey": "15518697226539",                  // Wolves SLG (women's)
     "hoop2hoop-test-jersey": "10210830483755",                                      // Hoop2Hoop Test Club
     "hoop2hoop-test-jersey-female": "10431328485675",                               // Hoop2Hoop Test Club
   };
