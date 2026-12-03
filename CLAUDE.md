@@ -115,7 +115,8 @@ CLAUDE.md                   ← This file
 
 ### `shopify_product_club_map`
 - Maps Shopify product IDs → club UUIDs (one or two products per club: mens + womens)
-- `jersey_gender` — "mens" | "womens" | "unisex"
+- `product_type` — "default" | "mens" | "womens" (the stock pool); `gender` — "mens" | "womens" | "unisex"
+- `only_age_group` — null, or e.g. "SLG": a product worn only by that age group's teams (Wolves' SLG jersey, 2026-12-03). The widget lists only those teams and, for SLG, always checks the SLG pool (ALLOCATION_LOGIC.md §2f)
 
 ### `competition_age_groups`
 - Manual override table for edge cases in gender/cross-pool detection

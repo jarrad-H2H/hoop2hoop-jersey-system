@@ -72,6 +72,8 @@ Why: Seahawks girls' age-group teams stop at U14 (U10G/U12G/U14G only). Super Le
 
 Edge: a club in NGC **and** another competition (King's) gets the rules for all its teams. Not a client.
 
+**SLG-only product (2026-12-03, Wolves' SLG women's jersey `15518697226539`):** `shopify_product_club_map.only_age_group = 'SLG'` on that one product. The widget lists only the club's SLG teams (plus "I don't know") for it. Every buyer is checked against the SLG pool, even a girl under 12 who picks "I don't know" (`productAgeGroup` passed to `smartCheckNumber`/`suggestNumbersForClubRanked`). The birth-year check stays on top. Null on every other product, so nothing else changed. Test: `scripts/test-ngc-rules.ts`.
+
 Tested by `scripts/test-ngc-rules.ts` (read-only, live Wolves data).
 
 ---
