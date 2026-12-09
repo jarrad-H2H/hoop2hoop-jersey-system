@@ -17,6 +17,8 @@ export interface PreorderRequest {
   any_number: boolean;
   claimed_current: number | null;
   gender: "Male" | "Female" | null;
+  /** Stock pool of the product bought: "mens" | "womens" | "default" (null on FCFS rows before 2026-12-09). */
+  product_type?: string | null;
   assigned_number: number | null;
   jersey_number_display?: string | null;
   shopify_order_id: string | null;
@@ -29,119 +31,139 @@ export interface PreorderRequest {
 const VALID_NUMBERS = Array.from({ length: 100 }, (_, i) => i).filter(n => n !== 69);
 const VALID_NUMBER_SET = new Set(VALID_NUMBERS);
 
+/** Which product side a request counts on: "all" = every request is one side (the default). */
+type FcfsSide = "mens" | "womens" | "all";
+
+export interface FcfsOptions {
+  /**
+   * Club setting `widget_config.mens_womens_share_numbers` (Northside Wizards QSL, 2026-12-09):
+   * men's and women's orders are numbered separately, so a man and a woman can both get #7.
+   * A request whose product isn't known (old rows: no product_type and no gender) still clashes
+   * with both sides, so it can never end up sharing a number by accident.
+   */
+  mensWomensShareNumbers?: boolean;
+}
+
+export interface FcfsResult {
+  allocated: number;
+  overflow: number;
+  pools: Record<string, { allocated: number; overflow: number }>;
+  updates: Array<{ id: string; assigned_number: number | null; status: "allocated" | "overflow" }>;
+}
+
 /**
- * Runs the FCFS batch allocation for all pending preorder_requests for a club + season.
+ * The FCFS batch allocation itself (no database), for the pending requests of one club + season.
+ * `allRequests` must be in payment order (paid_at, then created_at) and exclude overflow rows.
  *
- * Within each age-group pool:
+ * Within each pool (age group, plus men's/women's when the club lets them share numbers):
  *  1. Sort by paid_at ASC (earlier payers get priority).
  *  2. claimed_current is tried first (reclaim existing jersey).
  *  3. Then pref_1, pref_2, pref_3 in order.
  *  4. Then any remaining number (for any_number=true, or when all prefs are taken).
  *  5. Overflow status if pool is exhausted (>99 players in one pool).
+ * Across age groups of the same side, a number is also blocked for birth years within ±1 of a holder.
  *
- * Multi-round safe: already-allocated requests are loaded to seed the taken set,
- * so round-2 requests won't collide with numbers assigned in round 1.
+ * Multi-round safe: already-allocated requests seed the taken numbers, so round-2 requests
+ * won't collide with numbers assigned in round 1.
  */
-export async function runFcfsAllocation(
-  clubId: string,
-  season: string
-): Promise<{ allocated: number; overflow: number; pools: Record<string, { allocated: number; overflow: number }> }> {
-  // Fetch all non-overflow requests to seed already-taken numbers from prior rounds
-  const allRequests = await fetchAllPages<PreorderRequest>((from, to) =>
-    supabase
-      .from("preorder_requests")
-      .select("id, club_id, first_name, last_name, year_of_birth, gender, size, age_group, pref_1, pref_2, pref_3, any_number, claimed_current, assigned_number, paid_at, status, created_at, shopify_order_id, order_number")
-      .eq("club_id", clubId)
-      .eq("season", season)
-      .neq("status", "overflow")
-      .order("paid_at", { ascending: true, nullsFirst: false })
-      .order("created_at", { ascending: true })
-      .range(from, to)
-  );
+export function allocateFcfs(allRequests: PreorderRequest[], opts: FcfsOptions = {}): FcfsResult {
+  const split = opts.mensWomensShareNumbers === true;
 
   // Split into already-allocated (from prior rounds) and new pending
   const priorAllocated = allRequests.filter(r => r.status === "allocated" || r.status === "locked");
   const pending = allRequests.filter(r => r.status === "pending");
 
   if (pending.length === 0) {
-    return { allocated: 0, overflow: 0, pools: {} };
+    return { allocated: 0, overflow: 0, pools: {}, updates: [] };
   }
 
-  // Group by age_group pool
-  const poolMap = new Map<string, { prior: PreorderRequest[]; pending: PreorderRequest[] }>();
+  const sideOf = (r: PreorderRequest): FcfsSide => {
+    if (!split) return "all";
+    if (r.product_type === "mens" || r.product_type === "womens") return r.product_type;
+    if (r.gender === "Male") return "mens";
+    if (r.gender === "Female") return "womens";
+    return "all";
+  };
+  // The sides whose numbers block a request on `side`.
+  const clashingSides = (side: FcfsSide): FcfsSide[] => (side === "all" ? ["all", "mens", "womens"] : [side, "all"]);
+  const ageOf = (r: PreorderRequest) => r.age_group ?? "unknown";
+  const poolKey = (ageGroup: string, side: FcfsSide) =>
+    side === "all" ? ageGroup : `${ageGroup} (${side === "mens" ? "men's" : "women's"})`;
 
-  for (const req of [...priorAllocated, ...pending]) {
-    const pool = req.age_group ?? "unknown";
-    if (!poolMap.has(pool)) poolMap.set(pool, { prior: [], pending: [] });
-    if (req.status === "pending") {
-      poolMap.get(pool)!.pending.push(req);
-    } else {
-      poolMap.get(pool)!.prior.push(req);
-    }
-  }
+  // Numbers taken in each pool (any YOB — no two players in the same pool share a number).
+  const takenByPool = new Map<string, Set<number>>();
+  // Per side: number → birth years holding it (across ALL age groups), for the ±1 year window
+  // across age groups — e.g. a U14 player born 2014 must not share a number with a U12 player
+  // born 2015, even though they're in different pools.
+  const yobsBySide = new Map<FcfsSide, Map<number, Set<number>>>();
 
-  // Global cross-pool YOB map: number → set of YOBs that have claimed it (across ALL pools).
-  // Used to enforce the ±1 year clash window across age groups — e.g. a U14 player born 2014
-  // must not share a number with a U12 player born 2015, even though they're in different pools.
-  const globalNumberYobs = new Map<number, Set<number>>();
-
-  const markGlobal = (num: number, yob: number | null) => {
+  const markTaken = (ageGroup: string, side: FcfsSide, num: number, yob: number | null) => {
+    const key = poolKey(ageGroup, side);
+    if (!takenByPool.has(key)) takenByPool.set(key, new Set());
+    takenByPool.get(key)!.add(num);
     if (yob == null) return;
-    if (!globalNumberYobs.has(num)) globalNumberYobs.set(num, new Set());
-    globalNumberYobs.get(num)!.add(yob);
+    if (!yobsBySide.has(side)) yobsBySide.set(side, new Map());
+    const byNumber = yobsBySide.get(side)!;
+    if (!byNumber.has(num)) byNumber.set(num, new Set());
+    byNumber.get(num)!.add(yob);
   };
 
-  // Seed global map from ALL prior allocations across all pools
+  // Seed from ALL prior allocations across all pools
   for (const req of priorAllocated) {
-    if (req.assigned_number != null) markGlobal(req.assigned_number, req.year_of_birth);
+    if (req.assigned_number != null) markTaken(ageOf(req), sideOf(req), req.assigned_number, req.year_of_birth);
   }
 
-  // Returns true if `num` is unavailable for a player with the given YOB.
-  // Blocks on: (a) within-pool same number, (b) cross-pool YOB within ±1 year.
-  const isUnavailable = (num: number, yob: number | null, poolTaken: Set<number>): boolean => {
-    if (poolTaken.has(num)) return true;
-    if (yob != null) {
-      const holders = globalNumberYobs.get(num);
-      if (holders) {
-        for (const h of holders) {
-          if (Math.abs(h - yob) <= 1) return true;
+  // Returns true if `num` is unavailable for this request.
+  // Blocks on: (a) same number in the same pool, (b) a birth year within ±1 in any age group, same side.
+  const isUnavailable = (num: number, yob: number | null, ageGroup: string, side: FcfsSide): boolean => {
+    for (const s of clashingSides(side)) {
+      if (takenByPool.get(poolKey(ageGroup, s))?.has(num)) return true;
+      if (yob != null) {
+        const holders = yobsBySide.get(s)?.get(num);
+        if (holders) {
+          for (const h of holders) {
+            if (Math.abs(h - yob) <= 1) return true;
+          }
         }
       }
     }
     return false;
   };
 
+  // Pools in first-seen order (pools with prior allocations first), each keeping payment order.
+  const poolPending = new Map<string, PreorderRequest[]>();
+  for (const req of [...priorAllocated, ...pending]) {
+    const key = poolKey(ageOf(req), sideOf(req));
+    if (!poolPending.has(key)) poolPending.set(key, []);
+    if (req.status === "pending") poolPending.get(key)!.push(req);
+  }
+
   let totalAllocated = 0;
   let totalOverflow = 0;
   const poolSummary: Record<string, { allocated: number; overflow: number }> = {};
-  const updates: Array<{ id: string; assigned_number: number | null; status: string }> = [];
+  const updates: FcfsResult["updates"] = [];
 
-  for (const [pool, { prior, pending: poolPending }] of poolMap) {
-    if (poolPending.length === 0) continue;
-
-    // Within-pool taken set (any YOB — no two players in the same pool share a number)
-    const taken = new Set<number>(
-      prior
-        .filter(r => r.assigned_number != null)
-        .map(r => r.assigned_number!)
-    );
-
+  for (const [pool, reqs] of poolPending) {
+    if (reqs.length === 0) continue;
     let poolAllocated = 0;
     let poolOverflow = 0;
 
-    for (const req of poolPending) {
+    for (const req of reqs) {
       let assigned: number | null = null;
       const yob = req.year_of_birth;
+      const ageGroup = ageOf(req);
+      const side = sideOf(req);
+      const unavailable = (n: number) => isUnavailable(n, yob, ageGroup, side);
 
       // 1. Reclaim: try claimed_current first (skip if somehow invalid)
-      if (req.claimed_current != null && VALID_NUMBER_SET.has(req.claimed_current) && !isUnavailable(req.claimed_current, yob, taken)) {
+      if (req.claimed_current != null && VALID_NUMBER_SET.has(req.claimed_current) && !unavailable(req.claimed_current)) {
         assigned = req.claimed_current;
       }
 
       // 2. Stated preferences in order (skip invalid numbers like 69)
       if (assigned == null) {
         for (const pref of [req.pref_1, req.pref_2, req.pref_3]) {
-          if (pref != null && VALID_NUMBER_SET.has(pref) && !isUnavailable(pref, yob, taken)) {
+          if (pref != null && VALID_NUMBER_SET.has(pref) && !unavailable(pref)) {
             assigned = pref;
             break;
           }
@@ -151,10 +173,10 @@ export async function runFcfsAllocation(
       // 3. Any available number — for any_number=true, or when all stated prefs are unavailable
       if (assigned == null) {
         const prefs = [req.pref_1, req.pref_2, req.pref_3].filter((p): p is number => p != null);
-        const allPrefsUnavailable = prefs.length > 0 && prefs.every(p => isUnavailable(p, yob, taken));
+        const allPrefsUnavailable = prefs.length > 0 && prefs.every(p => unavailable(p));
         if (req.any_number || allPrefsUnavailable || prefs.length === 0) {
           for (const n of VALID_NUMBERS) {
-            if (!isUnavailable(n, yob, taken)) {
+            if (!unavailable(n)) {
               assigned = n;
               break;
             }
@@ -163,8 +185,7 @@ export async function runFcfsAllocation(
       }
 
       if (assigned != null) {
-        taken.add(assigned);
-        markGlobal(assigned, yob);
+        markTaken(ageGroup, side, assigned, yob);
         poolAllocated++;
         updates.push({ id: req.id, assigned_number: assigned, status: "allocated" });
       } else {
@@ -178,6 +199,40 @@ export async function runFcfsAllocation(
     poolSummary[pool] = { allocated: poolAllocated, overflow: poolOverflow };
   }
 
+  return { allocated: totalAllocated, overflow: totalOverflow, pools: poolSummary, updates };
+}
+
+/**
+ * Runs the FCFS batch allocation (see allocateFcfs) for all pending preorder_requests of a
+ * club + season, and saves the assigned numbers.
+ */
+export async function runFcfsAllocation(
+  clubId: string,
+  season: string
+): Promise<{ allocated: number; overflow: number; pools: Record<string, { allocated: number; overflow: number }> }> {
+  const { data: clubRow, error: clubErr } = await supabase
+    .from("clubs")
+    .select("widget_config")
+    .eq("id", clubId)
+    .maybeSingle();
+  if (clubErr) throw clubErr;
+  const mensWomensShareNumbers = (clubRow as any)?.widget_config?.mens_womens_share_numbers === true;
+
+  // Fetch all non-overflow requests to seed already-taken numbers from prior rounds
+  const allRequests = await fetchAllPages<PreorderRequest>((from, to) =>
+    supabase
+      .from("preorder_requests")
+      .select("id, club_id, first_name, last_name, year_of_birth, gender, product_type, size, age_group, pref_1, pref_2, pref_3, any_number, claimed_current, assigned_number, paid_at, status, created_at, shopify_order_id, order_number")
+      .eq("club_id", clubId)
+      .eq("season", season)
+      .neq("status", "overflow")
+      .order("paid_at", { ascending: true, nullsFirst: false })
+      .order("created_at", { ascending: true })
+      .range(from, to)
+  );
+
+  const { allocated, overflow, pools, updates } = allocateFcfs(allRequests, { mensWomensShareNumbers });
+
   // Write all assignments in parallel
   await Promise.all(
     updates.map(u =>
@@ -188,7 +243,7 @@ export async function runFcfsAllocation(
     )
   );
 
-  return { allocated: totalAllocated, overflow: totalOverflow, pools: poolSummary };
+  return { allocated, overflow, pools };
 }
 
 /**

@@ -26,6 +26,8 @@ export interface WidgetConfig {
   require_yob?: boolean;
   /** Pre-allocated: lookup/confirm only see records in current_window_age_group. Set in the DB. */
   restrict_to_window_age_group?: boolean;
+  /** FCFS: men's and women's orders are numbered separately (a man and a woman can both get #7). */
+  mens_womens_share_numbers?: boolean;
 }
 
 const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
@@ -173,6 +175,7 @@ const ClubManager: React.FC = () => {
   const [editAllowReclaim, setEditAllowReclaim] = useState(false);
   const [editAskNewReturning, setEditAskNewReturning] = useState(true);
   const [editCollectGender, setEditCollectGender] = useState(false);
+  const [editMensWomensShare, setEditMensWomensShare] = useState(false);
   const [editAgeGroupMode, setEditAgeGroupMode] = useState<WidgetConfig["age_group_mode"]>(null);
   const [editAgeGroups, setEditAgeGroups] = useState<WidgetAgeGroup[]>([]);
 
@@ -211,6 +214,7 @@ const ClubManager: React.FC = () => {
     setEditAllowReclaim(wc.allow_reclaim);
     setEditAskNewReturning(wc.ask_new_returning);
     setEditCollectGender(wc.collect_gender);
+    setEditMensWomensShare(wc.mens_womens_share_numbers === true);
     setEditAgeGroupMode(wc.age_group_mode);
     setEditAgeGroups(wc.age_groups ?? []);
   };
@@ -240,6 +244,7 @@ const ClubManager: React.FC = () => {
       allow_reclaim: editAllowReclaim,
       ask_new_returning: editAskNewReturning,
       collect_gender: editCollectGender,
+      mens_womens_share_numbers: editMensWomensShare,
       age_group_mode: editAgeGroupMode,
       age_groups: editAgeGroups,
       current_window_age_group: club.widget_config?.current_window_age_group ?? null,
@@ -411,6 +416,13 @@ const ClubManager: React.FC = () => {
                                 hint="Ask whether the player is new to the club. Only useful if BC player data has been imported."
                                 checked={editAskNewReturning}
                                 onChange={setEditAskNewReturning}
+                              />
+
+                              <Toggle
+                                label="Men and women can share numbers"
+                                hint="When allocating, men's and women's orders are numbered separately, so a man and a woman can both get #7. Needs separate men's and women's products (or the gender question). Orders that are neither still can't share."
+                                checked={editMensWomensShare}
+                                onChange={setEditMensWomensShare}
                               />
                             </>
                           )}

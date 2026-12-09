@@ -393,6 +393,13 @@ A player born in 2013 and a player born in 2014 can and do play on the same real
 
 **Pool capacity:** 99 usable numbers (0–99 excluding 69). A pool is considered "at capacity" when all 99 numbers are claimed within it — see Overflow Handling below.
 
+**Men and women sharing numbers (club setting, added 2026-12-09 for Northside Wizards QSL):** Club Manager → "Men and women can share numbers" (`widget_config.mens_womens_share_numbers`). When on, each age-group pool is split into a men's pool and a women's pool, so a man and a woman can both get #7. Two men, or two women, still can't. The ±1 birth-year check across age groups also applies within the same side only.
+- **Which side an order is on:** the product bought (`preorder_requests.product_type`, mens/womens), or the gender if no product was recorded.
+- **An order that is neither** (an old row with no product and no gender) still blocks its number for both sides, so nobody ends up sharing with it by accident.
+- **Off** (every other club, the default): allocation is exactly as before.
+
+Logic: `allocateFcfs` in `src/services/preorder.ts`; `runFcfsAllocation` reads the setting. Test: `scripts/test-fcfs-mens-womens.ts`.
+
 ---
 
 ### FCFS-by-Payment Algorithm
