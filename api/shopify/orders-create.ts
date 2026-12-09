@@ -698,18 +698,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         continue;
       }
       try {
-        // Look up the product type from the Shopify product mapping so finalise
-        // can create inventory rows with the correct product_type.
+        // Look up the product type (mens/womens/default) from the Shopify product mapping, so the
+        // Pre-Order Manager can tell a men's order from a women's one and finalise creates inventory
+        // in the right stock pool. (It read a column that doesn't exist until 2026-12-09, so every
+        // earlier FCFS request has it blank: harmless for one-product clubs, not for Northside Wizards.)
         let preorderProductType: string | null = null;
         const lineProductId = li.product_id != null ? String(li.product_id) : null;
         if (lineProductId) {
           const { data: mapRow } = await supabase
             .from("shopify_product_club_map")
-            .select("jersey_gender")
+            .select("product_type")
             .eq("shopify_product_id", lineProductId)
             .maybeSingle();
-          preorderProductType = (mapRow as any)?.jersey_gender ?? null;
+          preorderProductType = (mapRow as any)?.product_type ?? null;
         }
+        // The widget asks gender only when the club turns that question on. Otherwise a men's or
+        // women's product says it, and the manager's Gender column shows it.
+        const preorderGender =
+          preorderProps.gender ??
+          (preorderProductType === "mens" ? "Male" : preorderProductType === "womens" ? "Female" : null);
 
         // Look up the club's active preorder season so requests are correctly bucketed.
         const { data: clubRow } = await supabase
@@ -731,7 +738,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           pref_3: preorderProps.pref3,
           any_number: preorderProps.anyNumber,
           claimed_current: preorderProps.claimedCurrent,
-          gender: preorderProps.gender,
+          gender: preorderGender,
           jersey_name: preorderProps.jerseyName || null,
           product_type: preorderProductType,
           season: activeSeason,

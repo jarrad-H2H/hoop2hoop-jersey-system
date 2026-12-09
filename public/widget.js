@@ -67,6 +67,8 @@
     "gold-coast-basketball-reversible-playing-jersey-girls": "10465580220715",      // Gold Coast Rep
     "logan-thunder-rep-player-pack-male": "10489007833387",                         // Logan Thunder Rep
     "logan-thunder-rep-player-pack-female": "10489010192683",                       // Logan Thunder Rep
+    "northside-wizards-qsl-player-pack-male": "15613394256171",                     // Northside Wizards QSL
+    "northside-wizards-qsl-player-pack-female": "15616140607787",                   // Northside Wizards QSL
     "tamborine-wolves-reversible-playing-jersey": "10091944902955",                 // Wolves
     "tamborine-wolves-female-reversible-jersey": "15518697226539",                  // Wolves SLG (women's)
     "hoop2hoop-test-jersey": "10210830483755",                                      // Hoop2Hoop Test Club
@@ -874,6 +876,20 @@
     var bundleJerseyProperty = null;
     var cartSnapshotKeys = null; // cart item keys at the moment H2H data was confirmed
 
+    // Snapshot the cart when the widget confirms (before Add to Cart), so the bundle post-add
+    // watcher can tell which line Simple Bundles just added. Without it, a pack already in the
+    // cart (e.g. a second player's) could be taken for the new one and get these details.
+    function takeCartSnapshot() {
+      try {
+        fetch("/cart.js", { credentials: "same-origin" })
+          .then(function (r) { return r.json(); })
+          .then(function (c) {
+            cartSnapshotKeys = {};
+            ((c && c.items) || []).forEach(function (item) { cartSnapshotKeys[item.key] = true; });
+          }).catch(function () { cartSnapshotKeys = {}; });
+      } catch (_) {}
+    }
+
     // A reserved number (stock or made-to-order) is held in ONE size. If the size on the page
     // changes before Add to Cart, the reservation no longer matches what would be bought: drop it
     // (Add to Cart locks again) and tell the widget, which releases the hold and asks for a number
@@ -1234,6 +1250,8 @@
           };
           h2hSharedProps = buildH2hProperties();
           h2hSharedPropsInjected = false;
+          // Pack (Simple Bundles) pages: the post-add watcher needs to know what was already in the cart.
+          if (bundleJerseyProperty) takeCartSnapshot();
           window.dispatchEvent(new CustomEvent("h2h:preorder:ready", { detail: data }));
           unlockAtcButton(scope);
           forceAtcLabel(scope, "Add to cart");
@@ -1259,14 +1277,7 @@
           h2hSharedPropsInjected = false;
           // Snapshot cart NOW (before ATC click) so the bundle post-add watcher
           // can reliably identify which items are newly added by Simple Bundles.
-          try {
-            fetch("/cart.js", { credentials: "same-origin" })
-              .then(function (r) { return r.json(); })
-              .then(function (c) {
-                cartSnapshotKeys = {};
-                ((c && c.items) || []).forEach(function (item) { cartSnapshotKeys[item.key] = true; });
-              }).catch(function () { cartSnapshotKeys = {}; });
-          } catch (_) {}
+          takeCartSnapshot();
           ensureInputsInCurrentForm();
           setHiddenInputValue("h2h_prealloc_request_id", String(data.preorderRequestId));
           setHiddenInputValue("h2h_prealloc_jersey_number", String(data.jerseyNumber));
@@ -1299,14 +1310,7 @@
             "_h2h_prealloc_jersey_name": String(data.lastName || ""),
           };
           h2hSharedPropsInjected = false;
-          try {
-            fetch("/cart.js", { credentials: "same-origin" })
-              .then(function (r) { return r.json(); })
-              .then(function (c) {
-                cartSnapshotKeys = {};
-                ((c && c.items) || []).forEach(function (item) { cartSnapshotKeys[item.key] = true; });
-              }).catch(function () { cartSnapshotKeys = {}; });
-          } catch (_) {}
+          takeCartSnapshot();
           ensureInputsInCurrentForm();
           setHiddenInputValue("h2h_prealloc_request_id", String(data.preorderRequestId));
           setHiddenInputValue("h2h_prealloc_jersey_number", "TBC");
