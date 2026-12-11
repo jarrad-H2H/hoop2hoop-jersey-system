@@ -1143,9 +1143,13 @@ const PreOrderManager: React.FC = () => {
               </span>
             )}
 
-            {/* Step 2: run FCFS + auto-download report for club review
-                Only shown when mode=closed, FCFS mode, and no numbers have been allocated yet */}
-            {selectedClub?.allocation_type !== "pre_allocated" && mode === "closed" && counts.allocated === 0 && counts.overflow === 0 && counts.pending > 0 && (
+            {/* Step 2: run FCFS + auto-download report for club review.
+                Shown whenever the window is closed in FCFS mode and orders are waiting for a number
+                (counts.pending). It used to also require that nothing in the season was allocated yet,
+                which hid it for a club whose season already held earlier allocated rounds (Logan Thunder:
+                U16/U18 pre-allocated rows, then a U14 round) and for any late order after a first run.
+                The allocation only touches pending rows and treats allocated ones as taken. */}
+            {selectedClub?.allocation_type !== "pre_allocated" && mode === "closed" && counts.pending > 0 && (
               <button
                 type="button"
                 onClick={handleGenerateReport}
