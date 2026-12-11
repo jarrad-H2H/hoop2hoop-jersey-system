@@ -84,7 +84,7 @@ export const TeamListResults: React.FC<{ result: TeamListCheckResult }> = ({ res
     </div>
 
     <Section title="Not on the team list" count={r.notOnList.length} tone="red"
-      help="No one on the list has this name or anything close. If they aren't a player, cancel the order in Shopify before you run the allocation, or they will take a number.">
+      help="No one on the list has this name or anything close. If they aren't a player, delete their entry in the Manager table (trash icon) before you run the allocation, or they will take a number. Cancel their order in Shopify too: cancelling there does not remove the entry.">
       <OrderTable rows={r.notOnList} showList={false} />
     </Section>
 
