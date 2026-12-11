@@ -42,6 +42,14 @@ export interface FcfsOptions {
    * with both sides, so it can never end up sharing a number by accident.
    */
   mensWomensShareNumbers?: boolean;
+  /**
+   * Club setting `widget_config.age_groups_independent` (Logan Thunder Rep, 2026-12-11): each age
+   * group is its own number pool, so a number used in U16 can also be given in U14 whatever the
+   * birth years. Off (the default): a number is also blocked for anyone born within a year of its
+   * holder, across age groups. The same-pool rule (no two players in one age group share a number)
+   * always applies.
+   */
+  ageGroupsIndependent?: boolean;
 }
 
 export interface FcfsResult {
@@ -61,7 +69,8 @@ export interface FcfsResult {
  *  3. Then pref_1, pref_2, pref_3 in order.
  *  4. Then any remaining number (for any_number=true, or when all prefs are taken).
  *  5. Overflow status if pool is exhausted (>99 players in one pool).
- * Across age groups of the same side, a number is also blocked for birth years within ±1 of a holder.
+ * Across age groups of the same side, a number is also blocked for birth years within ±1 of a holder
+ * (unless the club has "age groups independent" on).
  *
  * Multi-round safe: already-allocated requests seed the taken numbers, so round-2 requests
  * won't collide with numbers assigned in round 1.
@@ -114,11 +123,13 @@ export function allocateFcfs(allRequests: PreorderRequest[], opts: FcfsOptions =
   }
 
   // Returns true if `num` is unavailable for this request.
-  // Blocks on: (a) same number in the same pool, (b) a birth year within ±1 in any age group, same side.
+  // Blocks on: (a) same number in the same pool, (b) a birth year within ±1 in any age group, same side
+  // (skipped when the club's age groups are independent).
+  const independent = opts.ageGroupsIndependent === true;
   const isUnavailable = (num: number, yob: number | null, ageGroup: string, side: FcfsSide): boolean => {
     for (const s of clashingSides(side)) {
       if (takenByPool.get(poolKey(ageGroup, s))?.has(num)) return true;
-      if (yob != null) {
+      if (yob != null && !independent) {
         const holders = yobsBySide.get(s)?.get(num);
         if (holders) {
           for (const h of holders) {
@@ -217,6 +228,7 @@ export async function runFcfsAllocation(
     .maybeSingle();
   if (clubErr) throw clubErr;
   const mensWomensShareNumbers = (clubRow as any)?.widget_config?.mens_womens_share_numbers === true;
+  const ageGroupsIndependent = (clubRow as any)?.widget_config?.age_groups_independent === true;
 
   // Fetch all non-overflow requests to seed already-taken numbers from prior rounds
   const allRequests = await fetchAllPages<PreorderRequest>((from, to) =>
@@ -231,7 +243,7 @@ export async function runFcfsAllocation(
       .range(from, to)
   );
 
-  const { allocated, overflow, pools, updates } = allocateFcfs(allRequests, { mensWomensShareNumbers });
+  const { allocated, overflow, pools, updates } = allocateFcfs(allRequests, { mensWomensShareNumbers, ageGroupsIndependent });
 
   // Write all assignments in parallel
   await Promise.all(

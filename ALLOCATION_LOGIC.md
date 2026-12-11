@@ -398,7 +398,9 @@ A player born in 2013 and a player born in 2014 can and do play on the same real
 - **An order that is neither** (an old row with no product and no gender) still blocks its number for both sides, so nobody ends up sharing with it by accident.
 - **Off** (every other club, the default): allocation is exactly as before.
 
-Logic: `allocateFcfs` in `src/services/preorder.ts`; `runFcfsAllocation` reads the setting. Test: `scripts/test-fcfs-mens-womens.ts`.
+**Age groups independent (club setting, added 2026-12-11 for Logan Thunder Rep):** Club Manager → "Age groups are independent" (`widget_config.age_groups_independent`). By default, besides the same-pool rule above, a number is also blocked across age groups for anyone born within a year of its holder (a U14 born 2013 can't take a number held by a U16 born 2012). When this setting is on, that cross-age-group birth-year check is skipped: each age group is numbered on its own, so a number used in U16 can also be given in U14 or U12. Two players in the same age group (and side, if men and women share) still can't share. Off (every other club): unchanged. Logan's rep squads are separate teams per age group, and its U16 round had already taken numbers for players born 2012–2013, which blocked the oldest U14s' choices.
+
+Logic: `allocateFcfs` in `src/services/preorder.ts`; `runFcfsAllocation` reads both settings. Tests: `scripts/test-fcfs-mens-womens.ts`, `scripts/test-fcfs-age-independent.ts`.
 
 ---
 

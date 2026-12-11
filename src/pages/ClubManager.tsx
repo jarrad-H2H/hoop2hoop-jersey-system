@@ -28,6 +28,8 @@ export interface WidgetConfig {
   restrict_to_window_age_group?: boolean;
   /** FCFS: men's and women's orders are numbered separately (a man and a woman can both get #7). */
   mens_womens_share_numbers?: boolean;
+  /** FCFS: each age group is numbered on its own; a number held in one age group never blocks another. */
+  age_groups_independent?: boolean;
 }
 
 const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
@@ -176,6 +178,7 @@ const ClubManager: React.FC = () => {
   const [editAskNewReturning, setEditAskNewReturning] = useState(true);
   const [editCollectGender, setEditCollectGender] = useState(false);
   const [editMensWomensShare, setEditMensWomensShare] = useState(false);
+  const [editAgeGroupsIndependent, setEditAgeGroupsIndependent] = useState(false);
   const [editAgeGroupMode, setEditAgeGroupMode] = useState<WidgetConfig["age_group_mode"]>(null);
   const [editAgeGroups, setEditAgeGroups] = useState<WidgetAgeGroup[]>([]);
 
@@ -215,6 +218,7 @@ const ClubManager: React.FC = () => {
     setEditAskNewReturning(wc.ask_new_returning);
     setEditCollectGender(wc.collect_gender);
     setEditMensWomensShare(wc.mens_womens_share_numbers === true);
+    setEditAgeGroupsIndependent(wc.age_groups_independent === true);
     setEditAgeGroupMode(wc.age_group_mode);
     setEditAgeGroups(wc.age_groups ?? []);
   };
@@ -245,6 +249,7 @@ const ClubManager: React.FC = () => {
       ask_new_returning: editAskNewReturning,
       collect_gender: editCollectGender,
       mens_womens_share_numbers: editMensWomensShare,
+      age_groups_independent: editAgeGroupsIndependent,
       age_group_mode: editAgeGroupMode,
       age_groups: editAgeGroups,
       current_window_age_group: club.widget_config?.current_window_age_group ?? null,
@@ -423,6 +428,13 @@ const ClubManager: React.FC = () => {
                                 hint="When allocating, men's and women's orders are numbered separately, so a man and a woman can both get #7. Needs separate men's and women's products (or the gender question). Orders that are neither still can't share."
                                 checked={editMensWomensShare}
                                 onChange={setEditMensWomensShare}
+                              />
+
+                              <Toggle
+                                label="Age groups are independent"
+                                hint="Each age group is numbered on its own: a number given in U16 can also be given in U14, whatever the birth years. Two players in the same age group still can't share. When off, a number is also blocked for anyone born within a year of its holder, across age groups."
+                                checked={editAgeGroupsIndependent}
+                                onChange={setEditAgeGroupsIndependent}
                               />
                             </>
                           )}
