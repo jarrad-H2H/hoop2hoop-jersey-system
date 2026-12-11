@@ -6,9 +6,10 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import { supabase, fetchAllPages } from "../services/supabase";
 import { runFcfsAllocation, validateImportRow, finalisePreorder, getLockedShopifyUpdates, importPreallocatedRoster, type PreorderRequest, type PreallocatedImportRow } from "../services/preorder";
-import { ClipboardList, Download, Upload, Play, Lock, Unlock, RefreshCw, Trash2, Pencil, Plus, Check, X, GitMerge, Search } from "lucide-react";
+import { ClipboardList, ClipboardCheck, Download, Upload, Play, Lock, Unlock, RefreshCw, Trash2, Pencil, Plus, Check, X, GitMerge, Search } from "lucide-react";
 import { SkeletonTable } from "../components/ui/Skeleton";
 import EmptyState from "../components/ui/EmptyState";
+import TeamListCheck from "../components/TeamListCheck";
 
 type PreorderMode = "off" | "open" | "closed" | "locked";
 
@@ -108,6 +109,9 @@ const PreOrderManager: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [sortColumn, setSortColumn] = useState<SortColumn>("index");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
+
+  // Check orders against a club-supplied team list (read-only)
+  const [showTeamListCheck, setShowTeamListCheck] = useState(false);
 
   // Merge unmatched → needs_size
   const [mergingRequest, setMergingRequest] = useState<PreorderRequest | null>(null);
@@ -1203,6 +1207,18 @@ const PreOrderManager: React.FC = () => {
               </button>
             )}
 
+            {/* Check the orders against the team list(s) the club sends afterwards (read-only) */}
+            {requests.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowTeamListCheck(true)}
+                className="flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50"
+              >
+                <ClipboardCheck size={15} />
+                Check Against Team List
+              </button>
+            )}
+
             {/* Add Player — manual entry for players added after initial import */}
             <button
               type="button"
@@ -1578,6 +1594,18 @@ const PreOrderManager: React.FC = () => {
       )}
       {newRowError && (
         <div className="mt-2 p-2 rounded text-xs bg-red-50 text-red-800 border border-red-200">{newRowError}</div>
+      )}
+
+      {/* ── Team list check (read-only) ─────────────────────────────────────── */}
+      {showTeamListCheck && selectedClub && (
+        <TeamListCheck
+          // Unpaid roster rows (pre-allocated "needs size") aren't orders, so they're left out.
+          orders={requests.filter(r => r.status !== "needs_size")}
+          clubName={selectedClub.name}
+          season={season}
+          defaultAgeGroup={selectedClub.widget_config?.current_window_age_group ?? null}
+          onClose={() => setShowTeamListCheck(false)}
+        />
       )}
 
       {/* ── Merge modal ─────────────────────────────────────────────────────── */}
