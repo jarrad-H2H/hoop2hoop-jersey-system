@@ -2000,18 +2000,21 @@ const JerseyWidget: React.FC<JerseyWidgetProps> = ({ clubId: propClubId, size: p
                 <input type="text" className="border rounded px-3 py-2 w-full text-base" placeholder="Surname" value={lastName} onChange={(e) => setLastName(e.target.value)} />
               </div>
 
-              {/* Surname to be printed (optional — only when collect_surname is on) */}
+              {/* Surname to be printed (required — only shown when collect_surname is on; handlePreorderSubmit rejects it blank) */}
               {wc?.collect_surname && (
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1 uppercase tracking-wide">Surname to be printed</label>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1 uppercase tracking-wide">Surname to be printed <span className="text-red-500">*</span></label>
                   <input
                     type="text"
+                    required
+                    aria-required="true"
                     className="border rounded px-3 py-2 w-full text-base uppercase"
                     placeholder="SMITH"
                     value={fcfsJerseyName}
                     onChange={(e) => setFcfsJerseyName(e.target.value.replace(/[^A-Za-z' \-]/g, "").toUpperCase())}
                     maxLength={25}
                   />
+                  <p className="text-xs font-semibold text-red-600 mt-1">Surnames only: first names and nicknames can't be requested.</p>
                   <p className="text-xs text-gray-500 mt-1">Will be printed on the back of your jersey. Edit if needed. Letters, spaces, hyphens, and apostrophes only.</p>
                 </div>
               )}
