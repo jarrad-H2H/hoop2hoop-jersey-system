@@ -114,6 +114,19 @@ const player = (first: string, last: string, team: string | null = "U14 Boys", y
     ok(normName("Zoë O’Brien-Smith") === "zoeobriensmith", "name normalising");
   }
 
+  console.log("\n3b. Nicknames that aren't the start of the full name");
+  {
+    const roll = [player("Thomas", "Baxter"), player("Oliver", "Grant"), player("Charlotte", "Reid"), player("Thomas", "Vale", "A", null, true)];
+    const r = checkOrdersAgainstTeamList([order("Tom", "Baxter"), order("Ollie", "Grant"), order("Charlie", "Reid"), order("Tom", "Vale")], roll);
+    ok(r.check.length === 4 && r.notOnList.length === 0, `Tom, Ollie and Charlie are found (check ${r.check.length}, not on list ${r.notOnList.length})`);
+    ok(r.check.every(c => /short form or nickname/.test(c.reason)), "each one says it looks like a nickname, so a person confirms it");
+    ok(r.noOrder.length === 0, "those players no longer show as 'no order yet'");
+    const r2 = checkOrdersAgainstTeamList([order("Charles", "Reid"), order("Tom", "Grant")], roll);
+    ok(r2.notOnList.length === 2, "Charles is not Charlotte, and a nickname never crosses to a different person");
+    const r3 = checkOrdersAgainstTeamList([order("Tom", "Baxter")], [player("Thomas", "Baxter"), player("Tom", "Baxter")]);
+    ok(r3.matched.length === 1 && r3.matched[0].player?.firstName === "Tom", "an exact name still beats a nickname");
+  }
+
   console.log("\n4. Excel report");
   {
     const r = checkOrdersAgainstTeamList([order("Sam", "Jones"), order("Totally", "Unknown")], list);

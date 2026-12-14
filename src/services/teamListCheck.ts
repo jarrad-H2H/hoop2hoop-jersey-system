@@ -99,6 +99,62 @@ function lev(a: string, b: string): number {
 /** How many letters may differ and still count as "a slip" (longer names tolerate two). */
 const slipLimit = (a: string, b: string) => (Math.max(a.length, b.length) >= 8 ? 2 : 1);
 
+/**
+ * Nicknames that aren't simply the start of the full name ("Alex" is, "Tom" for Thomas isn't). Each line
+ * is one set; a name may sit in two (Charlie). These only ever give "please check", never a match.
+ */
+const NICKNAMES: string[][] = [
+  ["thomas", "tom", "tommy"],
+  ["william", "will", "bill", "billy", "willie"],
+  ["robert", "rob", "robbie", "bob", "bobby"],
+  ["michael", "mike", "mikey", "mick", "micky"],
+  ["james", "jim", "jimmy", "jamie"],
+  ["jonathan", "john", "jon", "jonny", "johnny"],
+  ["joseph", "joe", "joey"],
+  ["anthony", "ant", "tony"],
+  ["edward", "ed", "eddie", "ted", "teddy"],
+  ["theodore", "theo", "ted", "teddy"],
+  ["richard", "rich", "rick", "ricky"],
+  ["charles", "charlie"],
+  ["charlotte", "charlie", "charli", "lottie"],
+  ["oliver", "ollie", "olly"],
+  ["lachlan", "lachie", "lachy", "lockie"],
+  ["harrison", "harry"],
+  ["henry", "harry"],
+  ["andrew", "andy", "drew"],
+  ["steven", "stephen", "steve", "stevie"],
+  ["patrick", "pat", "paddy"],
+  ["benjamin", "ben", "benji", "benny"],
+  ["nathaniel", "nathan", "nate", "nat"],
+  ["nicholas", "nick", "nic", "nicky"],
+  ["zachary", "zachariah", "zach", "zac", "zack", "zak"],
+  ["sebastian", "seb"],
+  ["francis", "frank", "frankie"],
+  ["frances", "fran", "frankie"],
+  ["alexander", "alex", "xander"],
+  ["alexandra", "alex", "lexi", "lexie"],
+  ["isabella", "isabelle", "isabel", "izzy", "izzie", "issy", "bella", "belle"],
+  ["elizabeth", "liz", "lizzie", "lizzy", "beth", "libby", "eliza"],
+  ["katherine", "catherine", "kate", "katie", "kat"],
+  ["abigail", "abby", "abbie", "abi"],
+  ["gabriella", "gabrielle", "gabby", "gabbie"],
+  ["gabriel", "gabe"],
+  ["madeleine", "madeline", "madison", "maddy", "maddie"],
+  ["olivia", "liv", "livvy"],
+  ["amelia", "millie", "milly"],
+  ["matilda", "tilly", "tillie"],
+  ["eleanor", "ellie", "nell"],
+  ["penelope", "penny"],
+  ["victoria", "tori", "vicky"],
+  ["josephine", "jo", "josie"],
+  ["mackenzie", "kenzie", "mac"],
+];
+
+/** Is one first name a short form or nickname of the other? Both already normalised. */
+const isShortForm = (a: string, b: string) =>
+  (Math.min(a.length, b.length) >= 2 && (a.startsWith(b) || b.startsWith(a))) ||
+  NICKNAMES.some(set => set.includes(a) && set.includes(b));
+
 type NameKind = "exact" | "swapped" | "near" | "none";
 
 function compareNames(
@@ -113,17 +169,18 @@ function compareNames(
   if (oFull === pFull) return { kind: "exact", note: "" };
   if (of && ol && oFull === pl + pf) return { kind: "swapped", note: "first name and surname are the other way round" };
 
+  const nickname = { kind: "near" as const, note: `same surname, first name looks like a short form or nickname (ordered "${orderFirst}", list "${p.firstName}")` };
+
   if (p.fullNameOnly) {
     // One name column on the list: where the surname starts is a guess, so compare the whole name.
     const d = Math.min(lev(oFull, pFull), lev(oFull, pl + pf));
     if (d <= slipLimit(oFull, pFull)) return { kind: "near", note: `spelled slightly differently on the list ("${listName}")` };
+    if (ol === pl && of && pf && isShortForm(of, pf)) return nickname;
     return { kind: "none", note: "" };
   }
 
   if (ol === pl) {
-    if (of && pf && Math.min(of.length, pf.length) >= 2 && (of.startsWith(pf) || pf.startsWith(of))) {
-      return { kind: "near", note: `same surname, first name looks like a short form or nickname (ordered "${orderFirst}", list "${p.firstName}")` };
-    }
+    if (of && pf && isShortForm(of, pf)) return nickname;
     if (lev(of, pf) <= slipLimit(of, pf)) {
       return { kind: "near", note: `same surname, first name spelled differently (ordered "${orderFirst}", list "${p.firstName}")` };
     }
