@@ -321,10 +321,7 @@ Key pages: Club Manager, Club Overview, Players, Importer, Stock Planner, Alloca
       - YL2 Men: Chuky Ofili gets **00** (`jersey_number_display`), so Joshua Connell gets #1. That team also has Quinn Morrison on #0, so check the competition allows 0 and 00 together.
     - Train-on players (POLOS ONLY tab) who bought packs are numbered in the team they train with: Jaxon Johnsen and Chuky Ofili (YL2 Men), Ines Munoz Silvestre (YL1 Women).
 
-    Names to check before printing:
-    - Ella and Zara ordered as LOWRIE; the list says Lowry.
-    - "Jacques van der Westhuizen" on a women's pack is Erin.
-    - Isaiah ordered as COLEMAN; the list says Pax-Coleman.
+    **Printed names are always exactly what the customer typed in the widget's printed-surname field** (Jarrad, 2026-12-15, all clubs). Team-list spellings are only used to work out who an order is (its team), never to change or question the printed name. So Ella and Zara print LOWRIE (list: Lowry), and Isaiah prints COLEMAN (list: Pax-Coleman). "Jacques van der Westhuizen" on a women's pack was placed as Erin (QSL1 Women) and prints VAN DER WESTHUIZEN.
 
     7 listed players have no order. Report: `exports/Northside Wizards QSL 2027 - number allocation.xlsx` (untracked, has names).
 
