@@ -111,6 +111,7 @@ const NICKNAMES: string[][] = [
   ["james", "jim", "jimmy", "jamie"],
   ["jonathan", "john", "jon", "jonny", "johnny"],
   ["joseph", "joe", "joey"],
+  ["jacob", "jake", "jakey"],
   ["anthony", "ant", "tony"],
   ["edward", "ed", "eddie", "ted", "teddy"],
   ["theodore", "theo", "ted", "teddy"],
@@ -155,6 +156,15 @@ const isShortForm = (a: string, b: string) =>
   (Math.min(a.length, b.length) >= 2 && (a.startsWith(b) || b.startsWith(a))) ||
   NICKNAMES.some(set => set.includes(a) && set.includes(b));
 
+/**
+ * Same name with a different "ee" sound at the end: Lowrie/Lowry, Lillee/Lilly, Mackenzie/Mackenzey
+ * (Northside Wizards QSL, 2026-12-15: "Ella Lowrie" ordered, list said "Ella Lowry"). Both already
+ * normalised. Needs 3+ letters before the ending, so short names like Lee/Ly never pair up.
+ */
+const eeEnding = (s: string) => s.replace(/(ie|ey|ee|y|i)$/, "y");
+const sameExceptEnding = (a: string, b: string) =>
+  a !== b && eeEnding(a) === eeEnding(b) && eeEnding(a).length >= 4;
+
 type NameKind = "exact" | "swapped" | "near" | "none";
 
 function compareNames(
@@ -181,12 +191,12 @@ function compareNames(
 
   if (ol === pl) {
     if (of && pf && isShortForm(of, pf)) return nickname;
-    if (lev(of, pf) <= slipLimit(of, pf)) {
+    if (lev(of, pf) <= slipLimit(of, pf) || sameExceptEnding(of, pf)) {
       return { kind: "near", note: `same surname, first name spelled differently (ordered "${orderFirst}", list "${p.firstName}")` };
     }
   }
   if (of === pf) {
-    if (lev(ol, pl) <= slipLimit(ol, pl)) {
+    if (lev(ol, pl) <= slipLimit(ol, pl) || sameExceptEnding(ol, pl)) {
       return { kind: "near", note: `same first name, surname spelled differently (ordered "${orderLast}", list "${p.lastName}")` };
     }
     if (Math.min(ol.length, pl.length) >= 3 && (ol.endsWith(pl) || pl.endsWith(ol))) {

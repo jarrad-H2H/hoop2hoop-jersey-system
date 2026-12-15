@@ -127,6 +127,16 @@ const player = (first: string, last: string, team: string | null = "U14 Boys", y
     ok(r3.matched.length === 1 && r3.matched[0].player?.firstName === "Tom", "an exact name still beats a nickname");
   }
 
+  console.log("\n3c. Northside QSL list (2026-12-15): Jake for Jacob, and -ie/-y endings");
+  {
+    const roll = [player("Jacob", "Mells"), player("Ella", "Lowry"), player("Zara", "Lowry"), player("Lillee", "Hansen"), player("Bree", "Lee")];
+    const r = checkOrdersAgainstTeamList([order("Jake", "Mells"), order("Ella", "Lowrie"), order("Zara", "Lowrie"), order("Lilly", "Hansen")], roll);
+    ok(r.check.length === 4 && r.notOnList.length === 0, `Jake Mells, Ella and Zara Lowrie, Lilly Hansen are found (check ${r.check.length}, not on list ${r.notOnList.length})`);
+    ok(r.check.find(c => c.order.first_name === "Ella")?.player?.firstName === "Ella", "Ella Lowrie is linked to Ella Lowry, not her sister Zara");
+    const r2 = checkOrdersAgainstTeamList([order("Lucy", "Lowrie"), order("Bree", "Ly")], roll);
+    ok(r2.notOnList.length === 2, "a different first name with the Lowrie surname, or Lee/Ly (too short), is still not on the list");
+  }
+
   console.log("\n4. Excel report");
   {
     const r = checkOrdersAgainstTeamList([order("Sam", "Jones"), order("Totally", "Unknown")], list);
