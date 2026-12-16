@@ -70,52 +70,87 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   let updated = 0;
   const errors: string[] = [];
+  const baseUrl = `https://${STORE_DOMAIN}/admin/api/${SHOPIFY_API_VERSION}`;
+  const headers = { "Content-Type": "application/json", "X-Shopify-Access-Token": ADMIN_TOKEN };
+  const startedAt = Date.now();
+  const entries = Array.from(grouped.entries());
 
-  const results = await Promise.allSettled(
-    Array.from(grouped.entries()).map(async ([shopifyOrderId, players]) => {
-      const baseUrl = `https://${STORE_DOMAIN}/admin/api/${SHOPIFY_API_VERSION}`;
-      const headers = { "Content-Type": "application/json", "X-Shopify-Access-Token": ADMIN_TOKEN };
-
-      // GET existing order note so we can append rather than overwrite
-      const getResp = await fetch(`${baseUrl}/orders/${shopifyOrderId}.json?fields=id,note`, { headers });
+  // One order at a time: Shopify's REST allowance is a 40-call bucket that refills at 2 a second.
+  // Sending a whole club at once (65 Northside orders, 16 Dec 2026) used it up on the reads, so
+  // every write came back 429 and no order got its number. The page now also sends in groups.
+  for (let i = 0; i < entries.length; i++) {
+    const [shopifyOrderId, players] = entries[i];
+    if (Date.now() - startedAt > TIME_BUDGET_MS) {
+      for (const [id] of entries.slice(i)) errors.push(`Order ${id}: not sent (time limit), press Re-sync Shopify Orders`);
+      break;
+    }
+    try {
+      // GET existing order note so we can keep it rather than overwrite
+      const getResp = await shopifyFetch(`${baseUrl}/orders/${shopifyOrderId}.json?fields=id,note`, { headers });
       if (!getResp.ok) {
         const text = await getResp.text().catch(() => getResp.statusText);
         throw new Error(`Order ${shopifyOrderId} GET: HTTP ${getResp.status} — ${text.slice(0, 200)}`);
       }
       const { order: existingOrder } = await getResp.json() as { order: { id: number; note: string | null } };
+      const newNote = buildOrderNote(existingOrder.note, players);
+      if (newNote === (existingOrder.note ?? "").trim()) { updated++; continue; } // already says this
 
-      // Build the jersey allocation block — one line per player
-      // Pre-allocated mode supplies a confirmed jersey name (last name only);
-      // FCFS mode uses the full first+last name from the order.
-      const allocationLines = players
-        .map(p => {
-          const displayName = p.jerseyName ? p.jerseyName : `${p.firstName} ${p.lastName}`;
-          return `${displayName} — Jersey #${p.jerseyNumberDisplay ?? p.jerseyNumber}`;
-        })
-        .join("\n");
-      const allocationBlock = `JERSEY ALLOCATIONS:\n${allocationLines}`;
-
-      // Append to existing note if present, otherwise set as the note
-      const existingNote = (existingOrder.note ?? "").trim();
-      const newNote = existingNote ? `${existingNote}\n\n${allocationBlock}` : allocationBlock;
-
-      const putResp = await fetch(`${baseUrl}/orders/${shopifyOrderId}.json`, {
+      const putResp = await shopifyFetch(`${baseUrl}/orders/${shopifyOrderId}.json`, {
         method: "PUT",
         headers,
         body: JSON.stringify({ order: { id: Number(shopifyOrderId), note: newNote } }),
       });
-
       if (!putResp.ok) {
         const text = await putResp.text().catch(() => putResp.statusText);
         throw new Error(`Order ${shopifyOrderId} PUT: HTTP ${putResp.status} — ${text.slice(0, 200)}`);
       }
-    })
-  );
-
-  for (const r of results) {
-    if (r.status === "fulfilled") updated++;
-    else errors.push((r.reason as Error)?.message ?? "unknown error");
+      updated++;
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "unknown error";
+      console.error("[sync-orders]", msg);
+      errors.push(msg);
+    }
   }
 
   return res.status(200).json({ ok: true, updated, errors });
+}
+
+/** Stop starting new orders after this long, so the function answers before Vercel's 60 s limit. */
+const TIME_BUDGET_MS = 45_000;
+
+type NotePlayer = { jerseyNumber: number; jerseyNumberDisplay: string | null; firstName: string; lastName: string; jerseyName: string | null };
+
+/**
+ * The order note with this order's jersey numbers in it. Whatever else is in the note is kept;
+ * an earlier "JERSEY ALLOCATIONS:" block (from a previous sync or re-sync) is replaced rather
+ * than repeated, so pressing Re-sync again never doubles it up.
+ */
+export function buildOrderNote(existingNote: string | null, players: NotePlayer[]): string {
+  // Pre-allocated mode supplies a confirmed jersey name (last name only);
+  // FCFS mode uses the full first+last name from the order.
+  const allocationLines = players
+    .map(p => {
+      const displayName = p.jerseyName ? p.jerseyName : `${p.firstName} ${p.lastName}`;
+      return `${displayName} — Jersey #${p.jerseyNumberDisplay ?? p.jerseyNumber}`;
+    })
+    .join("\n");
+  const allocationBlock = `JERSEY ALLOCATIONS:\n${allocationLines}`;
+
+  // Drop any earlier allocation block: the marker line and the lines under it, up to a blank line.
+  const kept = (existingNote ?? "")
+    .replace(/\r\n/g, "\n")
+    .replace(/(^|\n)JERSEY ALLOCATIONS:\n(?:[^\n]+(?:\n|$))*/g, "$1")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return kept ? `${kept}\n\n${allocationBlock}` : allocationBlock;
+}
+
+/** fetch() that waits and tries again (up to 6 times) when Shopify answers 429 Too Many Requests. */
+async function shopifyFetch(url: string, init: RequestInit): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const resp = await fetch(url, init);
+    if (resp.status !== 429 || attempt >= 5) return resp;
+    const retryAfter = Number(resp.headers.get("Retry-After"));
+    await new Promise(r => setTimeout(r, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1000 * (attempt + 1)));
+  }
 }

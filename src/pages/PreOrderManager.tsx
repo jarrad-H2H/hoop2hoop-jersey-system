@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import { supabase, fetchAllPages } from "../services/supabase";
-import { runFcfsAllocation, validateImportRow, finalisePreorder, getLockedShopifyUpdates, importPreallocatedRoster, type PreorderRequest, type PreallocatedImportRow } from "../services/preorder";
+import { runFcfsAllocation, validateImportRow, finalisePreorder, getLockedShopifyUpdates, importPreallocatedRoster, type PreorderRequest, type ShopifyOrderUpdate, type PreallocatedImportRow } from "../services/preorder";
 import { ClipboardList, ClipboardCheck, Download, Upload, Play, Lock, Unlock, RefreshCw, Trash2, Pencil, Plus, Check, X, GitMerge, Search } from "lucide-react";
 import { SkeletonTable } from "../components/ui/Skeleton";
 import EmptyState from "../components/ui/EmptyState";
@@ -66,6 +66,45 @@ const EXPORT_COLUMNS = [
 ];
 
 const CURRENT_SEASON = new Date().getFullYear();
+
+/** Orders per request to /api/preorder/sync-orders. The server sends them to Shopify one at a time
+ *  (Shopify allows ~2 calls a second), so a group of 10 finishes well inside Vercel's time limit. */
+const SHOPIFY_SYNC_GROUP = 10;
+
+/** Writes allocated numbers into the Shopify order notes, a group at a time. */
+async function sendNumbersToShopify(updates: ShopifyOrderUpdate[]): Promise<{ updated: number; errors: string[]; failedToReach: boolean }> {
+  const { data: { session } } = await supabase.auth.getSession();
+  const token = session?.access_token ?? "";
+  let updated = 0;
+  const errors: string[] = [];
+  let reached = false;
+  for (let i = 0; i < updates.length; i += SHOPIFY_SYNC_GROUP) {
+    const group = updates.slice(i, i + SHOPIFY_SYNC_GROUP);
+    try {
+      const res = await fetch("/api/preorder/sync-orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+        body: JSON.stringify({ orders: group }),
+      });
+      const json = await res.json();
+      reached = true;
+      if (json.ok) {
+        updated += json.updated ?? 0;
+        errors.push(...(json.errors ?? []));
+      } else {
+        errors.push(`${group.length} order(s): ${json.error ?? `HTTP ${res.status}`}`);
+      }
+    } catch (e: any) {
+      errors.push(`${group.length} order(s): ${e?.message ?? "request failed"}`);
+    }
+  }
+  return { updated, errors, failedToReach: !reached };
+}
+
+function describeSyncErrors(errors: string[]): string {
+  if (errors.length === 0) return "";
+  return ` ${errors.length} Shopify update error(s), first: ${errors[0]}. Press Re-sync Shopify Orders to try those again (orders already done are not doubled).`;
+}
 
 const PreOrderManager: React.FC = () => {
   const [clubs, setClubs] = useState<Club[]>([]);
@@ -257,28 +296,12 @@ const PreOrderManager: React.FC = () => {
       const errNote = result.errors.length > 0 ? ` ${result.errors.length} error(s): ${result.errors.slice(0, 3).join("; ")}` : "";
       let shopifyNote = "";
 
-      // Write allocated numbers back to Shopify orders as note_attributes (shows on packing slip)
+      // Write allocated numbers into the Shopify order notes (shows on packing slip)
       if (result.shopifyUpdates.length > 0) {
-        try {
-          const { data: { session } } = await supabase.auth.getSession();
-          const token = session?.access_token ?? "";
-          const syncRes = await fetch("/api/preorder/sync-orders", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
-            body: JSON.stringify({ orders: result.shopifyUpdates }),
-          });
-          const syncJson = await syncRes.json();
-          if (syncJson.ok) {
-            shopifyNote = ` ${syncJson.updated} Shopify order${syncJson.updated !== 1 ? "s" : ""} updated with allocated numbers.`;
-            if (syncJson.errors?.length > 0) {
-              shopifyNote += ` (${syncJson.errors.length} Shopify update error(s) — check server logs.)`;
-            }
-          } else {
-            shopifyNote = ` Shopify update failed: ${syncJson.error ?? "unknown"}`;
-          }
-        } catch {
-          shopifyNote = " Could not update Shopify orders — numbers are locked in the system but packing slips may need manual update.";
-        }
+        const sync = await sendNumbersToShopify(result.shopifyUpdates);
+        shopifyNote = sync.failedToReach
+          ? " Could not update Shopify orders — numbers are locked in the system; press Re-sync Shopify Orders."
+          : ` ${sync.updated} Shopify order${sync.updated !== 1 ? "s" : ""} updated with allocated numbers.${describeSyncErrors(sync.errors)}`;
       }
 
       const hasErr = result.errors.length > 0;
@@ -300,20 +323,14 @@ const PreOrderManager: React.FC = () => {
         setActionLoading(false);
         return;
       }
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token ?? "";
-      const syncRes = await fetch("/api/preorder/sync-orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
-        body: JSON.stringify({ orders: updates }),
-      });
-      const syncJson = await syncRes.json();
-      if (syncJson.ok) {
-        let msg = `Re-synced ${syncJson.updated} Shopify order${syncJson.updated !== 1 ? "s" : ""} with allocated numbers.`;
-        if (syncJson.errors?.length > 0) msg += ` (${syncJson.errors.length} error(s) — check server logs.)`;
-        setActionMsg({ type: "ok", text: msg });
+      const sync = await sendNumbersToShopify(updates);
+      if (sync.failedToReach) {
+        setActionMsg({ type: "err", text: "Re-sync failed: could not reach the server." });
       } else {
-        setActionMsg({ type: "err", text: `Re-sync failed: ${syncJson.error ?? "unknown"}` });
+        setActionMsg({
+          type: sync.errors.length > 0 ? "err" : "ok",
+          text: `Re-synced ${sync.updated} Shopify order${sync.updated !== 1 ? "s" : ""} with allocated numbers.${describeSyncErrors(sync.errors)}`,
+        });
       }
     } catch (e: any) {
       setActionMsg({ type: "err", text: `Re-sync failed: ${e?.message ?? "unknown"}` });
